@@ -33,6 +33,7 @@ struct TextureManifestEntry {
     std::optional<int> tileWidth;
     std::optional<int> tileHeight;
     std::optional<std::vector<TextureStrip>> strips;
+    bool rawOnly = false;
     TextureEntryKind kind = TextureEntryKind::Replacement;
     std::optional<std::string> targetName;
     std::optional<int> stripIndex;

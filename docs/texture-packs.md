@@ -32,8 +32,18 @@ Maps an archive texture path, without extension, to the original texture's forma
 - `textureWidth` and `textureHeight` are the original size in texels.
 - `tileWidth` and `tileHeight` are optional, for the region a game draws when it is smaller than the texture.
 - `strips` is optional, see below.
+- `rawOnly` is optional, see [HD archives](#hd-archives).
 
 A replacement that isn't the original's size is packed raw as RGBA32 with its scale recorded, except a palettized PNG over a CI original, which keeps its palette format. The renderer truncates a fractional scale, so a replacement that is not a whole multiple of the original is resampled to the nearest one and the resize is logged. Painting at a whole multiple avoids that round trip. A replacement at exactly the original size keeps the original format, except over a CI original, where only a palettized PNG can; other art goes in raw at 1x.
+
+## HD archives
+
+An archive can already hold HD textures: a pack built by neoretro or retro, or models exported from Fast64. Extracting one writes the image at its full size, and the manifest records the N64 texture the game loads in its place, so painting over it and packing again keeps the scale. Both layouts in use are read:
+
+- The real size in the header, with RGBA32 pixels, or CI4 / CI8 for palettized art. neoretro and retro pack this, and so does Fast64's SoH / OoT export.
+- The native size and format in the header, with RGBA8 pixels at the real size. This is Fast64's BK64 export.
+
+The first layout records only the original's bit depth, not its format. Extracted on its own, such a texture gets a stand-in `textureType` of that depth (RGBA32, RGBA16, CI8 or CI4) and `"rawOnly": true`, which packs every replacement for it raw as RGBA32, even a palettized one at 1x. Extract the game's own archive together with the HD one and the game's archive supplies the real format instead.
 
 ## aliases.json
 

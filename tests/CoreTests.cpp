@@ -318,6 +318,147 @@ void TestBk64Conventions() {
     CHECK(!TextureReplacement::BandIndexOf("bg/sky"));
 }
 
+std::vector<char> Fast64HdTexture(Otr::TextureType type, int width, int height, float hByteScale, float vPixelScale,
+                                  const std::vector<uint8_t>& pixels) {
+    std::vector<char> out(0x40, 0);
+    auto put = [&](size_t at, const void* value, size_t size) {
+        if (out.size() < at + size) {
+            out.resize(at + size);
+        }
+        std::memcpy(out.data() + at, value, size);
+    };
+    const uint32_t header[] = { 0x4F544558, 1, 0xDEADBEEF, 0xDEADBEEF };
+    put(0x04, header, sizeof(header));
+    const uint32_t fields[] = { (uint32_t)type, (uint32_t)width, (uint32_t)height, Otr::kTextureFlagLoadAsRaw };
+    put(0x40, fields, sizeof(fields));
+    put(0x50, &hByteScale, 4);
+    put(0x54, &vPixelScale, 4);
+    const uint32_t size = (uint32_t)pixels.size();
+    put(0x58, &size, 4);
+    put(0x5C, pixels.data(), pixels.size());
+    return out;
+}
+
+void TestHdTextures() {
+    const Image art = Gradient(32, 32);
+
+    {
+        const auto bytes = Fast64HdTexture(Otr::TextureType::RGBA32bpp, 32, 32, 4.0f * 2, 4.0f, art.rgba);
+        const auto texture = Otr::Texture::Read(Bytes(bytes));
+        const auto hd = texture ? texture->Hd() : std::nullopt;
+        CHECK(hd && hd->pixelType == Otr::TextureType::RGBA32bpp && hd->width == 32 && hd->height == 32);
+        CHECK(hd && hd->nativeWidth == 8 && hd->nativeHeight == 8 && !hd->nativeTypeKnown);
+        CHECK(hd && Otr::BitSize(hd->nativeType) == 16);
+        const auto image = texture ? Otr::TextureCodec::ToImage(*texture) : std::nullopt;
+        CHECK(image && image->rgba == art.rgba);
+    }
+    {
+        const Image odd = Gradient(101, 61);
+        const auto bytes =
+            Fast64HdTexture(Otr::TextureType::RGBA32bpp, 101, 61, (101.0f / 50) * 2, 61.0f / 30, odd.rgba);
+        const auto hd = Otr::Texture::Read(Bytes(bytes))->Hd();
+        CHECK(hd && hd->nativeWidth == 50 && hd->nativeHeight == 30 && Otr::BitSize(hd->nativeType) == 16);
+    }
+    {
+        const auto bytes = Fast64HdTexture(Otr::TextureType::Palette4bpp, 8, 8, 4.0f * 8, 4.0f, art.rgba);
+        const auto texture = Otr::Texture::Read(Bytes(bytes));
+        const auto hd = texture ? texture->Hd() : std::nullopt;
+        CHECK(hd && hd->pixelType == Otr::TextureType::RGBA32bpp && hd->width == 32 && hd->height == 32);
+        CHECK(hd && hd->nativeType == Otr::TextureType::Palette4bpp && hd->nativeWidth == 8 && hd->nativeTypeKnown);
+        const auto image = texture ? Otr::TextureCodec::ToImage(*texture) : std::nullopt;
+        CHECK(image && image->width == 32 && image->rgba == art.rgba);
+    }
+    {
+        const auto rgba = BuildTexture(art, Entry(Otr::TextureType::RGBA16bpp, 8, 8));
+        const auto hd = rgba ? rgba->Hd() : std::nullopt;
+        CHECK(hd && hd->width == 32 && hd->nativeWidth == 8 && hd->nativeHeight == 8);
+        const auto ci = BuildTexture(Palettized(32, 32, 16), Entry(Otr::TextureType::Palette4bpp, 8, 8));
+        const auto ciHd = ci ? ci->Hd() : std::nullopt;
+        CHECK(ci && ci->type == Otr::TextureType::Palette4bpp && ci->IsRaw());
+        CHECK(ciHd && ciHd->nativeType == Otr::TextureType::Palette4bpp && ciHd->nativeWidth == 8 &&
+              ciHd->nativeTypeKnown);
+    }
+    { CHECK(!MakeTexture(Otr::TextureType::RGBA16bpp, Gradient(8, 8)).Hd()); }
+    {
+        auto entry = Entry(Otr::TextureType::Palette4bpp, 8, 8);
+        entry.rawOnly = true;
+        const auto texture = BuildTexture(Palettized(8, 8, 16), entry);
+        CHECK(texture && texture->type == Otr::TextureType::RGBA32bpp && texture->IsRaw());
+        CHECK(texture && texture->hByteScale == 8.0f && texture->vPixelScale == 1.0f);
+        const auto json = entry.ToJson();
+        CHECK(json.value("rawOnly", false) && TextureManifestEntry::FromJson(json)->rawOnly);
+        CHECK(!Entry(Otr::TextureType::Palette4bpp, 8, 8).ToJson().contains("rawOnly"));
+    }
+
+    const fs::path dir = TempDir("hd");
+    const std::string base = (dir / "base.o2r").string();
+    const std::string soh = (dir / "soh.o2r").string();
+    const std::string bk = (dir / "bk.o2r").string();
+    {
+        Otr::ArchiveWriter writer(base);
+        writer.Add("textures/a/ci",
+                   Otr::ExportTexture(MakeTexture(Otr::TextureType::Palette4bpp, Palettized(8, 8, 16)), "ci"));
+        writer.Close();
+    }
+    {
+        Otr::ArchiveWriter writer(soh);
+        writer.Add("textures/a/ci", Fast64HdTexture(Otr::TextureType::RGBA32bpp, 32, 32, 4.0f * 8, 4.0f, art.rgba));
+        writer.Add("textures/a/rgba", Fast64HdTexture(Otr::TextureType::RGBA32bpp, 32, 32, 4.0f * 2, 4.0f, art.rgba));
+        writer.Close();
+    }
+    {
+        Otr::ArchiveWriter writer(bk);
+        writer.Add("textures/a/ia",
+                   Fast64HdTexture(Otr::TextureType::GrayscaleAlpha8bpp, 16, 8, 2.0f * 4, 4.0f, Gradient(32, 32).rgba));
+        writer.Close();
+    }
+
+    const auto alone = TextureReplacement::ProcessOtr({ soh }, dir / "alone");
+    CHECK(alone && alone->size() == 2);
+    if (alone && alone->count("textures/a/ci")) {
+        const auto& ci = alone->at("textures/a/ci");
+        CHECK(ci.textureWidth == 8 && ci.textureHeight == 8 && ci.rawOnly && Otr::BitSize(ci.textureType) == 4);
+    }
+    const fs::path aloneFolder = dir / "alone" / "soh";
+    const auto png = ImageIO::DecodePng(*Paths::ReadFile(aloneFolder / "textures/a/rgba.png"));
+    CHECK(png && png->width == 32 && png->height == 32);
+
+    const auto merged = TextureReplacement::ProcessOtr({ base, soh }, dir / "merged");
+    CHECK(merged && merged->count("textures/a/ci"));
+    if (merged && merged->count("textures/a/ci")) {
+        const auto& ci = merged->at("textures/a/ci");
+        CHECK(ci.textureType == Otr::TextureType::Palette4bpp && ci.textureWidth == 8 && !ci.rawOnly);
+    }
+
+    const auto bkOut = TextureReplacement::ProcessOtr({ bk }, dir / "bk");
+    CHECK(bkOut && bkOut->count("textures/a/ia"));
+    if (bkOut && bkOut->count("textures/a/ia")) {
+        const auto& ia = bkOut->at("textures/a/ia");
+        CHECK(ia.textureType == Otr::TextureType::GrayscaleAlpha8bpp && ia.textureWidth == 16 &&
+              ia.textureHeight == 8 && !ia.rawOnly);
+    }
+
+    if (!alone) {
+        return;
+    }
+    CHECK(TextureReplacement::WriteManifest(aloneFolder / "manifest.json", *alone));
+    auto staged = TextureReplacement::ProcessFolder(aloneFolder);
+    CHECK(staged && staged->empty());
+    Image edited = *png;
+    edited.Pixel(0, 0)[0] ^= 0xFF;
+    Paths::WriteFile(aloneFolder / "textures/a/rgba.png", ImageIO::EncodePng(edited));
+    staged = TextureReplacement::ProcessFolder(aloneFolder);
+    CHECK(staged && staged->count("textures/a") && staged->at("textures/a").size() == 1);
+    if (!staged || !staged->count("textures/a")) {
+        return;
+    }
+    const auto built = TextureBuilder::Process("", staged->at("textures/a"), false);
+    const auto repacked = built.data ? Otr::Texture::Read(Bytes(*built.data)) : std::nullopt;
+    CHECK(repacked && repacked->type == Otr::TextureType::RGBA32bpp && repacked->IsRaw());
+    CHECK(repacked && repacked->width == 32 && repacked->height == 32);
+    CHECK(repacked && repacked->hByteScale == 8.0f && repacked->vPixelScale == 4.0f);
+}
+
 void TestReplaceTexturesFlow() {
     const fs::path dir = TempDir("replace");
     const std::string gameArchive = (dir / "game.o2r").string();
@@ -843,6 +984,7 @@ int main() {
         { "sequence", TestSequence },
         { "archives", TestArchives },
         { "texture builder rules", TestTextureBuilderRules },
+        { "hd textures", TestHdTextures },
         { "bk64 conventions", TestBk64Conventions },
         { "replace textures flow", TestReplaceTexturesFlow },
         { "generate custom and sequences", TestGenerateCustomAndSequences },

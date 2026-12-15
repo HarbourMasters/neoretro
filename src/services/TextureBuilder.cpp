@@ -82,6 +82,7 @@ std::optional<std::vector<char>> ProcessBands(const TextureGroup& group, const s
     composed.textureHeight = entry.textureHeight;
     composed.tileWidth = entry.tileWidth;
     composed.tileHeight = entry.tileHeight;
+    composed.rawOnly = entry.rawOnly;
     composed.targetName = entry.targetName;
     return BuildFromImage(canvas, composed, textureName);
 }
@@ -194,7 +195,7 @@ std::optional<std::vector<char>> BuildFromImage(const Image& source, const Textu
 
     const bool isNotOriginalSize = entry.textureWidth != image.width || entry.textureHeight != image.height;
     const bool isAdditive = entry.kind == TextureEntryKind::Additive;
-    if (isAdditive) {
+    if (isAdditive || entry.rawOnly) {
         isPalette = false;
     }
     const bool isCi = Otr::IsPalette(entry.textureType);
@@ -203,8 +204,8 @@ std::optional<std::vector<char>> BuildFromImage(const Image& source, const Textu
     if (isIntensity && (image.channels % 2) == 1) {
         image = WithAlphaFrom(image, image);
     }
-    const bool isRaw =
-        isNotOriginalSize || isAdditive || (isCi && !isPalette) || !FitsIntensityFormat(image, entry.textureType);
+    const bool isRaw = isNotOriginalSize || isAdditive || entry.rawOnly || (isCi && !isPalette) ||
+                       !FitsIntensityFormat(image, entry.textureType);
     if (isRaw) {
         image = FitIntegerScale(image, entry, textureName);
         texture.SetFlags(Otr::kTextureFlagLoadAsRaw);

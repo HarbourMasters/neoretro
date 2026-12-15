@@ -45,6 +45,17 @@ std::optional<TextureManifestEntry> ProcessFile(const std::string& fileName, con
         entry.textureType = texture->type;
         entry.textureWidth = texture->width;
         entry.textureHeight = texture->height;
+        if (const auto hd = texture->Hd()) {
+            entry.textureType = hd->nativeType;
+            entry.textureWidth = hd->nativeWidth;
+            entry.textureHeight = hd->nativeHeight;
+            entry.rawOnly = !hd->nativeTypeKnown;
+            SPDLOG_DEBUG("{} is HD: {}x{} over {} {}x{}{}", fileName, hd->width, hd->height,
+                         Otr::TextureTypeName(hd->nativeType), hd->nativeWidth, hd->nativeHeight,
+                         hd->nativeTypeKnown ? "" : " (depth only)");
+        } else if (texture->IsRaw()) {
+            SPDLOG_WARN("{} is flagged raw, but its {} bytes fit no HD layout", fileName, texture->data.size());
+        }
         return entry;
     } else if (header->type == (uint32_t)Otr::ResourceType::OoTBackground) {
         const auto background = Otr::Background::Read(data);
@@ -316,6 +327,13 @@ std::optional<ExtractedTextures> ProcessOtr(const std::vector<std::string>& otrP
             }
             if (auto entry = ProcessFile(names[i], *data, dir / Paths::FromUtf8(names[i]))) {
                 std::lock_guard lock(processedMutex);
+                const auto earlier = processed.find(names[i]);
+                if (entry->rawOnly && earlier != processed.end() && !earlier->second.rawOnly) {
+                    entry->textureType = earlier->second.textureType;
+                    entry->textureWidth = earlier->second.textureWidth;
+                    entry->textureHeight = earlier->second.textureHeight;
+                    entry->rawOnly = false;
+                }
                 processed[names[i]] = std::move(*entry);
             }
         });

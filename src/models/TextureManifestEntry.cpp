@@ -59,6 +59,7 @@ std::optional<TextureManifestEntry> TextureManifestEntry::FromJson(const nlohman
             }
             entry.strips = std::move(strips);
         }
+        entry.rawOnly = json.contains("rawOnly") && json["rawOnly"].is_boolean() && json["rawOnly"].get<bool>();
         return entry;
     } catch (const std::exception& e) {
         SPDLOG_WARN("Invalid manifest entry: {}", e.what());
@@ -84,6 +85,9 @@ nlohmann::ordered_json TextureManifestEntry::ToJson() const {
             array.push_back(strip.ToJson());
         }
         json["strips"] = array;
+    }
+    if (rawOnly) {
+        json["rawOnly"] = true;
     }
     return json;
 }

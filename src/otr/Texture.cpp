@@ -2,6 +2,7 @@
 #include "Resource.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -27,12 +28,84 @@ std::vector<ia> ToIntensity(const Image& image, bool withAlpha) {
     return out;
 }
 
+TextureType StandInOfDepth(int bits) {
+    switch (bits) {
+        case 32:
+            return TextureType::RGBA32bpp;
+        case 16:
+            return TextureType::RGBA16bpp;
+        case 8:
+            return TextureType::Palette8bpp;
+        default:
+            return TextureType::Palette4bpp;
+    }
+}
+
 std::string Trim(std::string value) {
     const auto begin = value.find_first_not_of(" \t\r\n");
     const auto end = value.find_last_not_of(" \t\r\n");
     return begin == std::string::npos ? "" : value.substr(begin, end - begin + 1);
 }
 } // namespace
+
+std::optional<HdLayout> Texture::Hd() const {
+    if (!IsRaw() || width <= 0 || height <= 0 || PixelMultiplier(type) <= 0 || !(hByteScale > 0) ||
+        !(vPixelScale > 0)) {
+        return std::nullopt;
+    }
+
+    const size_t headerBytes = BufferSize(type, width, height);
+    auto atHeaderSize = [&]() {
+        HdLayout layout;
+        layout.pixelType = type;
+        layout.width = width;
+        layout.height = height;
+        layout.nativeHeight = std::max(1, (int)std::lround(height / vPixelScale));
+        const double nativeRowBytes = width * PixelMultiplier(type) / hByteScale;
+        if (IsPalette(type)) {
+            layout.nativeType = type;
+            layout.nativeWidth = std::max(1, (int)std::lround(nativeRowBytes / PixelMultiplier(type)));
+            layout.nativeTypeKnown = true;
+            return layout;
+        }
+        double bestError = 0;
+        for (const int bits : { 32, 16, 8, 4 }) {
+            const double nativeWidth = nativeRowBytes * 8 / bits;
+            const double error = std::abs(std::log((width / nativeWidth) / vPixelScale));
+            if (layout.nativeType == TextureType::Error || error < bestError) {
+                bestError = error;
+                layout.nativeType = StandInOfDepth(bits);
+                layout.nativeWidth = std::max(1, (int)std::lround(nativeWidth));
+            }
+        }
+        if (layout.nativeType == type && layout.nativeWidth == width && layout.nativeHeight == height) {
+            layout.nativeTypeKnown = true;
+        }
+        return layout;
+    };
+    if (data.size() == headerBytes) {
+        return atHeaderSize();
+    }
+
+    const int realHeight = std::max(1, (int)std::lround(height * vPixelScale));
+    const size_t realWidth = data.size() / 4 / realHeight;
+    if (realWidth > 0 && realWidth * realHeight * 4 == data.size()) {
+        HdLayout layout;
+        layout.pixelType = TextureType::RGBA32bpp;
+        layout.width = (int)realWidth;
+        layout.height = realHeight;
+        layout.nativeType = type;
+        layout.nativeWidth = width;
+        layout.nativeHeight = height;
+        layout.nativeTypeKnown = true;
+        return layout;
+    }
+
+    if (data.size() > headerBytes) {
+        return atHeaderSize();
+    }
+    return std::nullopt;
+}
 
 std::optional<Texture> Texture::Read(const std::vector<uint8_t>& resource) {
     const auto header = ReadHeader(resource);
@@ -110,6 +183,16 @@ bool FromImage(Texture& texture, const Image& image) {
 }
 
 std::optional<Image> ToImage(const Texture& texture, const Texture* tlut) {
+    if (const auto hd = texture.Hd();
+        hd && (hd->pixelType != texture.type || hd->width != texture.width || hd->height != texture.height)) {
+        Texture pixels;
+        pixels.type = hd->pixelType;
+        pixels.width = hd->width;
+        pixels.height = hd->height;
+        pixels.data = texture.data;
+        return ToImage(pixels, tlut);
+    }
+
     const int w = texture.width;
     const int h = texture.height;
     if (w <= 0 || h <= 0 || texture.data.size() < BufferSize(texture.type, w, h)) {
