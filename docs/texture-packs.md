@@ -38,12 +38,9 @@ A replacement that isn't the original's size is packed raw as RGBA32 with its sc
 
 ## HD archives
 
-An archive can already hold HD textures: a pack built by neoretro or retro, or models exported from Fast64. Extracting one writes the image at its full size, and the manifest records the N64 texture the game loads in its place, so painting over it and packing again keeps the scale. Both layouts in use are read:
+The raw tag is how LUS handles HD textures. Fast64's HD texture export, and packs made by retro and neoretro, write HD textures as RGBA32 with the raw tag, so Harbour Masters ports draw them at their full size.
 
-- The real size in the header, with RGBA32 pixels, or CI4 / CI8 for palettized art. neoretro and retro pack this, and so does Fast64's SoH / OoT export.
-- The native size and format in the header, with RGBA8 pixels at the real size. This is Fast64's BK64 export.
-
-The first layout records only the original's bit depth, not its format. Extracted on its own, such a texture gets a stand-in `textureType` of that depth (RGBA32, RGBA16, CI8 or CI4) and `"rawOnly": true`, which packs every replacement for it raw as RGBA32, even a palettized one at 1x. Extract the game's own archive together with the HD one and the game's archive supplies the real format instead.
+Extracting an archive with HD textures writes each image at its full size and records the original texture in the manifest, so packing it again keeps the scale. If the original's format can't be told from the HD texture alone, the entry gets `"rawOnly": true` and is always packed as RGBA32. Extracting the game's own archive alongside it fills in the real format.
 
 ## aliases.json
 
