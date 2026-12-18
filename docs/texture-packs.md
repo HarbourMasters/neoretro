@@ -32,8 +32,15 @@ Maps an archive texture path, without extension, to the original texture's forma
 - `textureWidth` and `textureHeight` are the original size in texels.
 - `tileWidth` and `tileHeight` are optional, for the region a game draws when it is smaller than the texture.
 - `strips` is optional, see below.
+- `rawOnly` is optional, see [HD archives](#hd-archives).
 
 A replacement that isn't the original's size is packed raw as RGBA32 with its scale recorded, except a palettized PNG over a CI original, which keeps its palette format. The renderer truncates a fractional scale, so a replacement that is not a whole multiple of the original is resampled to the nearest one and the resize is logged. Painting at a whole multiple avoids that round trip. A replacement at exactly the original size keeps the original format, except over a CI original, where only a palettized PNG can; other art goes in raw at 1x.
+
+## HD archives
+
+The raw tag is how LUS handles HD textures. Fast64's HD texture export, and packs made by retro and neoretro, write HD textures as RGBA32 with the raw tag, so Harbour Masters ports draw them at their full size.
+
+Extracting an archive with HD textures writes each image at its full size and records the original texture in the manifest, so packing it again keeps the scale. If the original's format can't be told from the HD texture alone, the entry gets `"rawOnly": true` and is always packed as RGBA32. Extracting the game's own archive alongside it fills in the real format.
 
 ## aliases.json
 

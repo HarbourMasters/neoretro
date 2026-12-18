@@ -9,6 +9,16 @@
 #include <vector>
 
 namespace Otr {
+struct HdLayout {
+    TextureType pixelType = TextureType::RGBA32bpp;
+    int width = 0;
+    int height = 0;
+    TextureType nativeType = TextureType::Error;
+    int nativeWidth = 0;
+    int nativeHeight = 0;
+    bool nativeTypeKnown = false;
+};
+
 struct Texture {
     TextureType type = TextureType::Error;
     int width = 0;
@@ -28,6 +38,11 @@ struct Texture {
         hByteScale = hByte;
         vPixelScale = vPixel;
     }
+
+    bool IsRaw() const {
+        return (flags & kTextureFlagLoadAsRaw) != 0;
+    }
+    std::optional<HdLayout> Hd() const;
 
     static std::optional<Texture> Read(const std::vector<uint8_t>& resource);
 };
